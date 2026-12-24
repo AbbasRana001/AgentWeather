@@ -177,7 +177,7 @@ def save_lstm_checkpoint(path, checkpoint):
 
 
 def load_lstm_checkpoint(path):
-    return torch.load(path, weights_only=True)
+    return torch.load(path, map_location="cpu", weights_only=True)
 
 
 def lstm_predict(checkpoint, df, rows_df):
