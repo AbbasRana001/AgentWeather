@@ -1,0 +1,40 @@
+name: Model training
+
+on:
+  schedule:
+    - cron: "20 0 * * *"
+  workflow_dispatch:
+    inputs:
+      trigger_reason:
+        description: Why this run was started
+        type: string
+        default: manual
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: training-pipeline
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      TRIGGER_REASON: ${{ inputs.trigger_reason }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Log trigger reason
+        run: 'echo "Trigger reason: ${TRIGGER_REASON:-scheduled}"'
+      - name: Train and register models
+        run: python -m src.pipelines.run_training
