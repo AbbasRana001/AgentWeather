@@ -15,6 +15,8 @@ MAX_RETRIES = 3
 CHUNK_DAYS = 90
 WARMUP_HOURS = 48
 HISTORY_DAYS = 7
+REPAIR_HOURS = 72
+HOURLY_PAST_DAYS = 4
 
 OPEN_METEO_HISTORICAL_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"

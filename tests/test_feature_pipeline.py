@@ -7,6 +7,7 @@ import requests
 
 from src.config import EXPECTED_COLUMNS, RAW_COLUMNS
 from src.pipelines import fetch_and_engineer as fe
+from src.pipelines import run_ingestion
 
 START = pd.Timestamp("2025-03-01 00:00", tz="UTC")
 WEATHER_FIELDS = [
@@ -424,3 +425,103 @@ def test_backfill_fetch_chunks_and_deduplicates():
     for frame in (sources.weather, sources.air_om, sources.air_owm):
         assert frame["timestamp_utc"].is_unique
         assert len(frame) == expected
+
+
+HOURLY_NOW = pd.Timestamp("2025-06-15 12:00", tz="UTC")
+
+
+def hourly_session(blank_field=None, blank_hours=None):
+    def om_index(params):
+        start = HOURLY_NOW.normalize() - pd.Timedelta(days=params["past_days"])
+        return pd.date_range(start, HOURLY_NOW.normalize() + pd.Timedelta(hours=23), freq="1h")
+
+    def weather(params):
+        payload = weather_payload(om_index(params))
+        if blank_field:
+            hidden = om_times(pd.DatetimeIndex(blank_hours)) if blank_hours else payload["hourly"]["time"]
+            values = zip(payload["hourly"]["time"], payload["hourly"][blank_field], strict=True)
+            payload["hourly"][blank_field] = [None if time in hidden else value for time, value in values]
+        return payload
+
+    def owm(params):
+        first, last = (pd.Timestamp(params[k], unit="s", tz="UTC") for k in ("start", "end"))
+        # the live endpoint hangs when the start is more than about three days back
+        if first < HOURLY_NOW - pd.Timedelta(hours=72):
+            raise requests.Timeout("start too old")
+        return owm_payload(pd.date_range(first.ceil("h"), min(last, HOURLY_NOW), freq="1h"))
+
+    return FakeSession(
+        {
+            "api.open-meteo.com/v1/forecast": weather,
+            "air-quality-api": lambda params: air_payload(om_index(params)),
+            "air_pollution": owm,
+        }
+    )
+
+
+class StoredGroup:
+    timestamp_utc = pd.Series(dtype="datetime64[ns, UTC]")
+
+    def __init__(self, missing):
+        frame = raw_frame(days=8)
+        frame["timestamp_utc"] = pd.date_range(end=HOURLY_NOW - pd.Timedelta(hours=1), periods=len(frame), freq="1h")
+        frame = frame[~frame["timestamp_utc"].isin(missing)].reset_index(drop=True)
+        # Hopsworks returns naive UTC timestamps
+        self.frame = frame.assign(timestamp_utc=frame["timestamp_utc"].dt.tz_localize(None))
+
+    def filter(self, condition):
+        return self
+
+    def read(self):
+        return self.frame
+
+
+def hours_before(*offsets):
+    return [HOURLY_NOW - pd.Timedelta(hours=h) for h in offsets]
+
+
+def test_hourly_run_repairs_missed_hours_and_leaves_stored_hours_alone():
+    group = StoredGroup(missing=hours_before(71, 40, 39, 10))
+    out = run_ingestion.build_hourly(hourly_session(), HOURLY_NOW, lambda: group)
+    assert out["timestamp_utc"].tolist() == hours_before(71, 40, 39, 10, 2, 1, 0)
+    fe.validate_frame(out)
+    assert (out["source_used"] == "fused").all()
+    assert (out["is_imputed"] == 0).all()
+
+
+def test_hourly_run_ignores_gaps_older_than_the_repair_window():
+    group = StoredGroup(missing=hours_before(72, 90))
+    out = run_ingestion.build_hourly(hourly_session(), HOURLY_NOW, lambda: group)
+    assert out["timestamp_utc"].tolist() == hours_before(2, 1, 0)
+
+
+def test_hourly_run_does_not_fill_old_gaps_during_a_source_outage():
+    group = StoredGroup(missing=hours_before(40, 39))
+    out = run_ingestion.build_hourly(hourly_session("temperature_2m"), HOURLY_NOW, lambda: group)
+    assert out["timestamp_utc"].tolist() == hours_before(2, 1, 0)
+    fe.validate_frame(out)
+    assert (out["is_imputed"] == 1).all()
+
+
+def test_hourly_run_never_repairs_old_hours_with_imputed_values():
+    group = StoredGroup(missing=hours_before(40, 20))
+    session = hourly_session("temperature_2m", hours_before(41, 40, 39))
+    out = run_ingestion.build_hourly(session, HOURLY_NOW, lambda: group)
+    assert out["timestamp_utc"].tolist() == hours_before(20, 2, 1, 0)
+
+
+def test_unfillable_old_hours_do_not_block_the_current_write():
+    group = StoredGroup(missing=hours_before(70))
+    session = hourly_session("surface_pressure", hours_before(*range(60, 120)))
+    out = run_ingestion.build_hourly(session, HOURLY_NOW, lambda: group)
+    assert out["timestamp_utc"].tolist() == hours_before(2, 1, 0)
+    fe.validate_frame(out)
+
+
+def test_hourly_run_writes_latest_hours_when_history_is_unreadable():
+    def unavailable():
+        raise RuntimeError("query service timed out")
+
+    out = run_ingestion.build_hourly(hourly_session(), HOURLY_NOW, unavailable)
+    assert out["timestamp_utc"].tolist() == hours_before(2, 1, 0)
+    fe.validate_frame(out)

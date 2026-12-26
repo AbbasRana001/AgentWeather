@@ -12,6 +12,7 @@ from src.config import (
     CHUNK_DAYS,
     CORE_METRICS,
     EXPECTED_COLUMNS,
+    HOURLY_PAST_DAYS,
     LAT,
     LON,
     MAX_RETRIES,
@@ -21,6 +22,7 @@ from src.config import (
     OWM_AIR_URL,
     OWM_CURRENT_URL,
     RAW_COLUMNS,
+    REPAIR_HOURS,
     REQUEST_TIMEOUT,
     WEATHER_COLUMNS,
     WEATHER_HOURLY,
@@ -29,7 +31,6 @@ from src.config import (
 
 log = logging.getLogger(__name__)
 
-WINDOW_HOURS = 48
 OWM_AIR_COLUMNS = ["owm_pm2_5", "owm_pm10"]
 AIR_OM_COLUMNS = ["us_aqi", "om_pm2_5", "om_pm10", "ozone", "uv_index"]
 ZERO_FILL_COLUMNS = ["precipitation_mm", "precipitation_probability", "uv_index"]
@@ -224,7 +225,7 @@ def _with_weather_fallback(session, weather, current_hour):
 
 
 def fetch_hourly_sources(session, current_hour):
-    window = {"past_days": 2, "forecast_days": 1}
+    window = {"past_days": HOURLY_PAST_DAYS, "forecast_days": 1}
     try:
         weather = _fetch_weather(session, OPEN_METEO_FORECAST_URL, window)
     except requests.RequestException as exc:
@@ -232,7 +233,8 @@ def fetch_hourly_sources(session, current_hour):
         weather = pd.DataFrame(columns=["timestamp_utc", *WEATHER_COLUMNS])
         weather["timestamp_utc"] = pd.to_datetime(weather["timestamp_utc"], utc=True)
     air_om = _fetch_air_om(session, window)
-    first = int((current_hour - pd.Timedelta(hours=WINDOW_HOURS)).timestamp())
+    # OpenWeather hangs on older start times, and particulates have no lag features that need the extra warm-up
+    first = int((current_hour - pd.Timedelta(hours=REPAIR_HOURS - 1)).timestamp())
     air_owm = _fetch_owm_air(session, first, int(current_hour.timestamp()) + 3599)
 
     weather = _with_weather_fallback(session, cutoff_future_hours(weather, current_hour), current_hour)
@@ -398,6 +400,11 @@ def validate_frame(df):
     assert list(df.columns) == EXPECTED_COLUMNS, "column mismatch"
 
 
-def latest_closed_hours(df, current_hour, hours=3):
-    cutoff = current_hour - pd.Timedelta(hours=hours - 1)
-    return cast_is_day(df[df["timestamp_utc"] >= cutoff].reset_index(drop=True))
+def hours_to_write(df, current_hour, stored=None, latest=3):
+    stamps = df["timestamp_utc"]
+    selected = stamps > current_hour - pd.Timedelta(hours=latest)
+    if stored is not None:
+        missing = (stamps > current_hour - pd.Timedelta(hours=REPAIR_HOURS)) & ~stamps.isin(stored)
+        # a stored hour is never repaired again, so only fully observed hours qualify
+        selected |= missing & (df["is_imputed"] == 0) & df.notna().all(axis=1)
+    return cast_is_day(df[selected].reset_index(drop=True))

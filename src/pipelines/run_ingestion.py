@@ -47,7 +47,8 @@ def connect_feature_group():
 
 def read_history(feature_group, current_hour):
     since = current_hour - pd.Timedelta(days=HISTORY_DAYS)
-    return feature_group.filter(feature_group.timestamp_utc >= since).read()
+    history = feature_group.filter(feature_group.timestamp_utc >= since).read()
+    return history.assign(timestamp_utc=pd.to_datetime(history["timestamp_utc"], utc=True))
 
 
 def build_backfill(session, days, current_hour):
@@ -59,11 +60,13 @@ def build_backfill(session, days, current_hour):
 
 def build_hourly(session, current_hour, get_feature_group):
     sources = fe.fetch_hourly_sources(session, current_hour)
-    history = None
-    if fe.fully_null_columns(sources):
+    try:
         history = read_history(get_feature_group(), current_hour)
+    except Exception:
+        log.exception("stored hours unavailable; writing the latest hours without gap repair")
+        history = None
     features = fe.assemble_features(sources, warmup_hours=0, history=history)
-    return fe.latest_closed_hours(features, current_hour)
+    return fe.hours_to_write(features, current_hour, stored=None if history is None else history["timestamp_utc"])
 
 
 def summarize(df):
