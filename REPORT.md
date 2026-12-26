@@ -1,6 +1,6 @@
 # AgentWeather: Technical Report
 
-All live figures come from one snapshot of the Hopsworks tables and model bundle v3, taken on 2026-12-26 at 08:55 UTC. The system had only just gone live, so the agent and drift results rest on very few runs. Each section says where that matters.
+All live figures come from one snapshot of the Hopsworks tables and model bundle v3, taken on 2026-12-26 at 08:55 UTC. The system had only just gone live, so the agent and drift results rest on very few runs.
 
 ## 1. Data sources and fusion
 
@@ -22,11 +22,11 @@ Every source is aligned to the UTC hour. PM2.5 and PM10 are the average of both 
 
 The training data for v3 has 18,228 hourly rows from 2024-11-25 00:00 to 2026-12-26 07:00 UTC. That period contains 18,272 hours, so 44 were missing (see section 4).
 
-Lahore's air quality dominates the data. The mean US AQI is 157.8 and the maximum is 542. AQI exceeded 150 in 10,699 hours (58.7%) and 300 in 194 hours. The monthly mean ranges from 110.0 in April to 220.1 in January. Temperature exceeded 40 °C in 281 hours, and wind never exceeded 40 km/h.
+The mean US AQI is 157.8 and the maximum is 542. AQI exceeded 150 in 10,699 hours (58.7%) and 300 in 194 hours. The monthly mean ranges from 110.0 in April to 220.1 in January. Temperature exceeded 40 °C in 281 hours, and wind never exceeded 40 km/h.
 
 ## 2. Causal imputation
 
-Gaps are filled using past values only, so no future information reaches training. The steps run in order until the gap is filled:
+Gaps are filled from past values only, so no future information reaches training. These steps run in order until the gap is filled:
 
 1. `is_day` takes the value from 24 hours earlier, because sunrise and sunset move by only about a minute a day.
 2. Other columns carry the last value forward for up to 3 hours, then use the value from 24 hours earlier.
@@ -36,12 +36,12 @@ The `is_imputed` flag is set on 0.37% of rows.
 
 ## 3. Models, validation, and explainability
 
-### Why these models
+### Model families
 
-- **Naive baseline:** tomorrow equals today at the same hour. Any useful model has to beat it.
-- **Prophet:** models daily, weekly, and yearly cycles directly.
-- **Random Forest:** handles non-linear interactions between features and supports exact tree-based SHAP values.
-- **LSTM (PyTorch):** reads the last 24 hours as a sequence and predicts all nine targets together.
+- The naive baseline assumes tomorrow equals today at the same hour.
+- Prophet models daily, weekly, and yearly cycles directly.
+- Random Forest handles non-linear interactions between features and supports exact tree-based SHAP values.
+- The LSTM (PyTorch) reads the last 24 hours as a sequence and predicts all nine targets together.
 
 ### Validation
 
@@ -70,17 +70,17 @@ For `uv_index`, production kept the Random Forest from an earlier version becaus
 | Circular MAE | 64.5 | 65.7 | 59.4 | 58.2 |
 | Circular RMSE | 81.2 | 81.8 | 76.2 | 75.2 |
 
-What the numbers show:
+Seven of the nine production models beat the naive baseline on RMSE:
 
-- **Seven of nine targets beat the baseline.** The largest RMSE gains are precipitation (25.1%), `wind_dir_sin` (22.2%), and `wind_dir_cos` (18.3%).
-- **AQI and UV do not.** The production AQI model is 3.1% worse than the naive baseline, and UV is about 0.8% worse. The promotion rule compares models with each other and with production, but not with the baseline. Adding that check is the most useful next step.
-- **Temperature and humidity gains are small** (4.5% and 2.6%), because the same hour yesterday is already a strong predictor.
-- **Precipitation, wind speed, and wind direction are still hard to predict.** Their R² values are close to zero, so the models mostly forecast typical values.
-- **Results depend on the season.** On the earlier window (2026-10-25 to 2026-11-24), the Random Forest won for AQI with an RMSE of 25.05 against a baseline of 31.95.
+- The largest RMSE gains are precipitation (25.1%), `wind_dir_sin` (22.2%), and `wind_dir_cos` (18.3%).
+- AQI and UV do not beat it. The production AQI model is 3.1% worse than the naive baseline, and UV is about 0.8% worse. The promotion rule compares models with each other and with production, but does not check the baseline. Adding that check is the most useful next step.
+- Temperature and humidity gains are small (4.5% and 2.6%) because the same hour yesterday is already a strong predictor.
+- Precipitation, wind speed, and wind direction are still hard to predict. Their R² values are close to zero, so the models mostly forecast typical values.
+- Results depend on the season. On the earlier window (2026-10-25 to 2026-11-24), the Random Forest won for AQI with an RMSE of 25.05 against a baseline of 31.95.
 
 ### Main SHAP drivers
 
-SHAP values are computed on the Random Forest for every target using up to 200 validation rows, including targets where another family is in production. For AQI and precipitation, they therefore explain the Random Forest and not the active LSTM.
+SHAP values are computed on the Random Forest for every target using up to 200 validation rows, including targets where another family is in production. For AQI and precipitation, the production model is the LSTM, so these values do not explain its forecasts.
 
 | Target | Strongest features (mean absolute SHAP) |
 | :--- | :--- |
@@ -108,7 +108,7 @@ The current value of a metric is its strongest predictor for six of the nine tar
 | After retraining, errors from the old model would keep triggering drift | Model drift uses only forecasts from the active model version |
 | The Llama models first chosen on Groq were deprecated | The client moved to `openai/gpt-oss-120b` with `openai/gpt-oss-20b` as backup, then a fixed template |
 | Saved Random Forest files depend on the scikit-learn version that wrote them | scikit-learn is pinned to 1.9.1 and Hopsworks to the 5.2 series. The six failed pipeline runs before this commit were followed by successful runs after it |
-| Scheduled jobs on GitHub start late or not at all | The daily report is due on the first run after 02:00 UTC that finds none written, not at a fixed hour |
+| Scheduled jobs on GitHub start late or not at all | The daily report is due on the first run after 02:00 UTC that finds none written |
 | Skipped hourly runs left 44 missing hours in the feature table, and the LSTM in v3 needs 24 hours in a row | Each hourly run now also fills hours missing from the last 72, using only fully observed data. A dry run against live data selected 47 rows (those 44 and the latest 3), all fused and none imputed |
 | Torch, Prophet, and SHAP are too heavy for the free dashboard host | The dashboard has its own requirements file, never imports pipeline code, and downloads only four small JSON files from the model bundle |
 
@@ -124,7 +124,7 @@ The current value of a metric is its strongest predictor for six of the nine tar
 | Failed calls | 0 |
 | Latency | 488 ms minimum, 681 ms mean, 958 ms maximum |
 
-Four calls show that the path works. They are not enough to estimate reliability.
+Four calls are too few to estimate reliability.
 
 ### Alert and report quality
 
@@ -133,11 +133,11 @@ Both alerts reported the correct peak and time from the forecast, and used the t
 - 2026-12-24: `us_aqi:severe`, peak 234.3
 - 2026-12-26: `us_aqi:warning`, peak 164.6
 
-The text also shows weaknesses:
+The generated text also has errors:
 
-- **Invented timing.** The 24 December report placed the temperature low in "early Thursday", but the forecast period began on Thursday at 16:00 PKT. The prompt gives the time of each high but not of each low.
-- **Overstated duration.** The 26 December alert called the air unhealthy "for the next 24 hours". Only 10 hours were available, and the forecast fell as low as 142.3, below the threshold of 150.
-- **Contradictory rain figures.** The 26 December report gave 5.7 mm of rain with a 1% chance of rain. Rain amount and probability come from separate models, and nothing makes them agree.
+- The 24 December report placed the temperature low in "early Thursday", but the forecast period began on Thursday at 16:00 PKT. The prompt gives the time of each high but not of each low.
+- The 26 December alert called the air unhealthy "for the next 24 hours". Only 10 hours were available, and the forecast fell as low as 142.3, below the threshold of 150.
+- The 26 December report gave 5.7 mm of rain with a 1% chance of rain. Rain amount and probability come from separate models, and nothing makes them agree.
 
 Alerts repeat only after 6 hours or when a hazard becomes more severe. The two live alerts were about 45 hours apart, so this rule has been exercised only in the automated tests.
 
@@ -154,10 +154,11 @@ Two runs have been logged. Scores above the PSI threshold of 0.25 are in bold.
 | `uv_index` | 0.025 | 0.079 |
 | `wind_speed_10m` | 0.060 | 0.076 |
 
-- **Cause:** the check compares the last 7 days with the 30 days before them. In December that picks up normal cooling and worsening smog as well as real problems, so frequent alerts in winter are expected.
-- **Retraining:** the first run logged `retrain_trigger_failed`, meaning the request to GitHub was not accepted or not configured. The second logged `retrain_triggered`, and a training run started at 08:03 UTC and succeeded.
-- **Cooldown:** a 24-hour cooldown prevents repeated retraining.
-- **Model drift:** not measured yet. It needs at least 24 forecast hours with matching observations from the active model version, so all 12 logged scores are zero placeholders. The dashboard shows them as "Not enough realized forecasts yet".
+The check compares the last 7 days with the 30 days before them. In December that picks up normal cooling and worsening smog as well as real problems, so frequent alerts in winter are expected.
+
+The first run logged `retrain_trigger_failed`, meaning the request to GitHub was not accepted or not configured. The second logged `retrain_triggered`, and a training run started at 08:03 UTC and succeeded. A 24-hour cooldown prevents repeated retraining.
+
+Model drift has not been measured yet. It needs at least 24 forecast hours with matching observations from the active model version, so all 12 logged scores are zero placeholders. The dashboard shows them as "Not enough realized forecasts yet".
 
 ## 6. Current limits
 

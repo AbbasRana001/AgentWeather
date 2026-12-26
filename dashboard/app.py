@@ -170,7 +170,7 @@ def log_table(rows, columns, source, errors, empty_message, limit=50):
 
 
 def header(ledger, bundle):
-    st.title("AgentWeather — Lahore 24-Hour Weather Report")
+    st.title("AgentWeather: Lahore 24-Hour Weather Report")
     issued, version, refresh = st.columns([3, 3, 1], vertical_alignment="center")
     if ledger.empty:
         issued.markdown("**Last forecast issued:** n/a")
@@ -485,7 +485,7 @@ def main():
     st.set_page_config(page_title="AgentWeather - Lahore Forecast", layout="wide")
     missing = data_loader.missing_credentials()
     if missing:
-        st.title("AgentWeather — Lahore 24-Hour Weather Report")
+        st.title("AgentWeather: Lahore 24-Hour Weather Report")
         st.error(f"Missing configuration: {', '.join(missing)}. Add them to the Streamlit secrets or a local .env file.")
         st.stop()
 

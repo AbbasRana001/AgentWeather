@@ -1,16 +1,16 @@
 # AgentWeather
 
-**Live dashboard:** pending deployment
+**Live dashboard:** https://agentweather-lhr.streamlit.app/
 
-24-hour weather and air quality forecasting for Lahore, Pakistan, with automated alerts, written weather reports, and drift monitoring. The measured results are in [REPORT.md](REPORT.md).
+24-hour weather and air quality forecasts for Lahore, Pakistan, with automated alerts, daily written reports, and drift monitoring. Results and known issues are in [REPORT.md](REPORT.md).
 
 ## What it does
 
 - Combines Open-Meteo and OpenWeather data into one hourly feature table covering two years.
-- Forecasts air quality, temperature, precipitation, rain probability, humidity, UV, and wind 24 hours ahead. Prophet, Random Forest, and an LSTM compete for each target, and the one with the lowest validation RMSE is used.
-- Runs a LangGraph workflow that issues forecasts, raises hazard alerts, writes a daily weather report, and checks for drift. It can start retraining on its own.
+- Forecasts air quality, temperature, precipitation, rain probability, humidity, UV, and wind 24 hours ahead. Prophet, Random Forest, and an LSTM are trained for each target, and the one with the lowest validation RMSE is used.
+- Runs a LangGraph workflow that issues forecasts, raises hazard alerts, writes a daily weather report, and starts retraining when it detects drift.
 - Stores features, forecasts, logs, and models in Hopsworks, and runs on GitHub Actions.
-- Shows everything on a Streamlit dashboard in Pakistan time (PKT).
+- Shows the results on a Streamlit dashboard in Pakistan time (PKT).
 
 ## Architecture
 
@@ -35,7 +35,7 @@ flowchart LR
 | `src/pipelines/` | Entry points for ingestion, EDA, training, and agents |
 | `src/models/` | Dataset preparation, model families, SHAP |
 | `src/agents/` | Agent graph, hazard rules, drift checks, LLM client, storage |
-| `dashboard/` | Streamlit app with its own small `requirements.txt` |
+| `dashboard/` | Streamlit app |
 | `.github/workflows/` | Hourly pipeline, daily training, CI |
 
 ## Setup
@@ -73,7 +73,7 @@ In GitHub Actions, add the variables above as repository secrets, except `GITHUB
 
 ## Running the dashboard
 
-The dashboard only reads from Hopsworks and does not need the training dependencies, so give it a separate environment:
+The dashboard only reads from Hopsworks and has its own dependencies, so use a separate environment:
 
 ```bash
 python3.12 -m venv .venv-dashboard && source .venv-dashboard/bin/activate
