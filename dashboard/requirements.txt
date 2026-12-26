@@ -1,0 +1,6 @@
+streamlit>=1.38.0
+plotly>=5.22.0
+pandas>=2.1.0
+numpy>=1.26.0
+hopsworks[python]>=5.2.0,<5.3.0
+python-dotenv>=1.0.0

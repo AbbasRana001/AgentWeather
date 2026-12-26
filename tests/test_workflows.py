@@ -145,5 +145,5 @@ def test_drift_dispatch_matches_train_workflow(monkeypatch):
 def test_ci_runs_lint_and_tests_without_secrets():
     workflow = load("ci.yml")
     assert triggers(workflow) == {"push": {"branches": ["main"]}, "pull_request": {"branches": ["main"]}}
-    assert {"ruff check src tests", "pytest -q"} <= set(run_blocks(workflow))
+    assert {"ruff check src tests dashboard", "pytest -q"} <= set(run_blocks(workflow))
     assert "secrets" not in (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")

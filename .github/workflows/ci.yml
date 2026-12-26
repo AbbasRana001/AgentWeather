@@ -22,6 +22,6 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt ruff==0.17.6
       - name: Lint
-        run: ruff check src tests
+        run: ruff check src tests dashboard
       - name: Test
         run: pytest -q
