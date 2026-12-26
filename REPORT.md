@@ -76,7 +76,7 @@ Seven of the nine production models beat the naive baseline on RMSE:
 - AQI and UV do not beat it. The production AQI model is 3.1% worse than the naive baseline, and UV is about 0.8% worse. The promotion rule compares models with each other and with production, but does not check the baseline. Adding that check is the most useful next step.
 - Temperature and humidity gains are small (4.5% and 2.6%) because the same hour yesterday is already a strong predictor.
 - Precipitation, wind speed, and wind direction are still hard to predict. Their R² values are close to zero, so the models mostly forecast typical values.
-- Results depend on the season. On the earlier window (2026-10-25 to 2026-11-24), the Random Forest won for AQI with an RMSE of 25.05 against a baseline of 31.95.
+- Results depend on the season. On the earlier window (2026-10-25 to 2026-11-24), the Random Forest won for AQI with an RMSE of 25.05 against a baseline of 31.95 (a 21.6% reduction).
 
 ### Main SHAP drivers
 

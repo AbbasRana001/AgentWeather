@@ -4,6 +4,8 @@
 
 24-hour weather and air quality forecasts for Lahore, Pakistan, with automated alerts, daily written reports, and drift monitoring. Results and known issues are in [REPORT.md](REPORT.md).
 
+On the initial Oct-Nov 2026 holdout (v1/v2), Random Forest cut 24-hour AQI RMSE by 21.6% over a naive persistence baseline (25.05 vs. 31.95). On the Dec 2026 winter-smog retrain (v3, AQI PSI 2.17), 7 of 9 targets still beat the naive baseline (up to 25.1% RMSE reduction on precipitation), while AQI degraded to 36.34 vs. 35.26 naive; the full v3 tables are in [REPORT.md](REPORT.md).
+
 ## What it does
 
 - Combines Open-Meteo and OpenWeather data into one hourly feature table covering two years.
